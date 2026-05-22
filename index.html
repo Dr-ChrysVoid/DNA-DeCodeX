@@ -245,6 +245,25 @@ main {
   cursor: grab; overflow: hidden;
 }
 #canvas-wrap:active { cursor: grabbing; }
+
+/* Non-coding strand tap hint */
+#nc-badge {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  font: 500 10px 'JetBrains Mono', monospace;
+  color: #3d7eff;
+  background: rgba(8,12,24,0.78);
+  border: 1px solid rgba(61,126,255,0.35);
+  border-radius: 20px;
+  padding: 4px 12px;
+  pointer-events: none;
+  opacity: 0.45;
+  transition: opacity 0.4s;
+  white-space: nowrap;
+  letter-spacing: 0.03em;
+}
 #dna-canvas { display: block; width: 100%; height: 100%; }
 
 /* ── Tooltip ── */
@@ -284,6 +303,7 @@ main {
 .legend-card {
   display: flex; flex-wrap: wrap; align-items: center;
   gap: 0.5rem 1.2rem; padding: 0.8rem 1.1rem;
+  overflow-x: auto;
 }
 .legend-head {
   font-family: var(--font-mono); font-size: 0.58rem; text-transform: uppercase;
@@ -406,6 +426,36 @@ main {
 
 
 /* ═══════════════════════════════════════════════════════
+   TRANSCRIPTION MODE
+═══════════════════════════════════════════════════════ */
+.btn-mrna {
+  color: #c4b5fd; border-color: rgba(139,92,246,0.4);
+  background: rgba(139,92,246,0.08);
+}
+.btn-mrna:hover { background: rgba(139,92,246,0.18); border-color: rgba(139,92,246,0.6); color: #ddd6fe; }
+.btn-mrna.active {
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  border-color: rgba(245,158,11,0.5);
+  box-shadow: 0 0 14px rgba(245,158,11,0.4);
+  color: #fff;
+}
+
+#transcription-status {
+  position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+  background: rgba(11,17,36,0.9);
+  border: 1px solid rgba(139,92,246,0.4);
+  border-radius: 20px;
+  padding: 0.3rem 1rem;
+  font-family: var(--font-mono); font-size: 0.62rem; font-weight: 600;
+  color: #c4b5fd;
+  letter-spacing: 0.08em; text-transform: uppercase;
+  pointer-events: none; opacity: 0;
+  transition: opacity 0.3s;
+  white-space: nowrap; z-index: 40;
+}
+#transcription-status.show { opacity: 1; }
+
+/* ═══════════════════════════════════════════════════════
    SCROLLBAR
 ═══════════════════════════════════════════════════════ */
 ::-webkit-scrollbar { width: 4px; }
@@ -465,8 +515,14 @@ main {
           <button class="btn btn-ghost active" id="btn-hbonds" onclick="toggleHBonds()">
             <span>⋯</span> H-Bonds
           </button>
+          <button class="btn btn-ghost" id="btn-noncoding" onclick="toggleNonCoding()" title="Show non-coding strand bases">
+            <span>🧬</span> Non-Coding
+          </button>
           <button class="btn btn-ghost" id="btn-info" onclick="toggleInfo()" title="Helix dimensions" aria-label="Toggle helix dimensions overlay">
             <span>ℹ</span>
+          </button>
+          <button class="btn btn-ghost btn-mrna" id="btn-transcribe" onclick="toggleTranscription()" title="DNA → mRNA transcription" aria-label="Toggle DNA to mRNA transcription">
+            <span>🧪</span> DNA → mRNA
           </button>
           <button class="btn btn-ghost" onclick="resetView()" title="Reset view" aria-label="Reset helix rotation">
             <span>↺</span>
@@ -477,6 +533,9 @@ main {
       <!-- Canvas area -->
       <div id="canvas-wrap">
         <canvas id="dna-canvas" aria-label="Interactive DNA double helix visualisation" role="img"></canvas>
+
+        <!-- Non-coding strand hint badge -->
+        <div id="nc-badge">Tap 5′→3′ strand</div>
 
         <!-- Info overlay -->
         <div id="info-overlay">
@@ -501,6 +560,9 @@ main {
         <div class="end-label prime-3" style="top:10px; right:14px;">3′</div>
         <div class="end-label prime-3" style="bottom:8px; left:14px;">3′</div>
         <div class="end-label prime-5" style="bottom:8px; right:14px;">5′</div>
+
+        <!-- Transcription status bar -->
+        <div id="transcription-status"></div>
       </div>
 
 
@@ -508,7 +570,7 @@ main {
 
     <!-- Legend -->
     <div class="card legend-card">
-      <span class="legend-head"></span>
+      <!-- Backbones row -->
       <div class="legend-item">
         <div class="l-line" style="background:var(--blue); box-shadow:0 0 6px var(--blue-glow);"></div>
         <span>5′→3′ Backbone</span>
@@ -517,13 +579,27 @@ main {
         <div class="l-line" style="background:var(--cyan); box-shadow:0 0 6px var(--cyan-glow);"></div>
         <span>3′→5′ Backbone</span>
       </div>
-      <div class="legend-item">
-        <div class="l-dot" style="background:var(--at); box-shadow:0 0 6px var(--at-glow);"></div>
-        <span style="color:var(--at);">A–T &nbsp;(2 H-bonds)</span>
+
+      <!-- A-T / U row -->
+      <div class="legend-item" style="width:100%; gap:0.55rem; flex-wrap:nowrap; align-items:center;">
+        <div class="l-dot" style="background:var(--at); box-shadow:0 0 6px var(--at-glow); flex-shrink:0;"></div>
+        <span style="color:var(--at); font-family:var(--font-mono); font-size:0.68rem; font-weight:600; white-space:nowrap;">DNA: A – T</span>
+        <span style="color:var(--text-dim); font-family:var(--font-mono); font-size:0.65rem; white-space:nowrap;">(2 H-bonds)</span>
+        <span style="color:var(--border-hi); font-family:var(--font-mono); font-size:0.65rem;">│</span>
+        <div class="l-dot" style="background:var(--at); box-shadow:0 0 6px var(--at-glow); flex-shrink:0;"></div>
+        <span style="color:var(--at); font-family:var(--font-mono); font-size:0.68rem; font-weight:600; white-space:nowrap;">mRNA: A – U</span>
+        <span style="color:var(--text-dim); font-family:var(--font-mono); font-size:0.65rem; white-space:nowrap;">(2 H-bonds)</span>
       </div>
-      <div class="legend-item">
-        <div class="l-dot" style="background:var(--gc); box-shadow:0 0 6px var(--gc-glow);"></div>
-        <span style="color:var(--gc);">G–C &nbsp;(3 H-bonds)</span>
+
+      <!-- G-C row -->
+      <div class="legend-item" style="width:100%; gap:0.55rem; flex-wrap:nowrap; align-items:center;">
+        <div class="l-dot" style="background:var(--gc); box-shadow:0 0 6px var(--gc-glow); flex-shrink:0;"></div>
+        <span style="color:var(--gc); font-family:var(--font-mono); font-size:0.68rem; font-weight:600; white-space:nowrap;">DNA: G – C</span>
+        <span style="color:var(--text-dim); font-family:var(--font-mono); font-size:0.65rem; white-space:nowrap;">(3 H-bonds)</span>
+        <span style="color:var(--border-hi); font-family:var(--font-mono); font-size:0.65rem;">│</span>
+        <div class="l-dot" style="background:var(--gc); box-shadow:0 0 6px var(--gc-glow); flex-shrink:0;"></div>
+        <span style="color:var(--gc); font-family:var(--font-mono); font-size:0.68rem; font-weight:600; white-space:nowrap;">mRNA: G – C</span>
+        <span style="color:var(--text-dim); font-family:var(--font-mono); font-size:0.65rem; white-space:nowrap;">(3 H-bonds)</span>
       </div>
     </div>
   </div>
@@ -625,20 +701,50 @@ const BACKBONE_W    = 5;    // backbone stroke width
    Deterministic pattern: 0=AT, 1=GC.
    Gives a realistic-looking mix for up to 20 bp.
 ───────────────────────────────────────────────── */
-const SEQ = [0,0,1,0,1,1,0,1,0,0,1,0,1,1,0,1,0,1,0,1,0,0,1,1,0,1,0,0,1,0,1,1,0,1,0,1,1,0,0,1]; // 0=AT, 1=GC
+// Non-coding strand 5'→3' (first 10 of AGTCAGTCAGTC)
+const SEQ_NC = ['A','G','T','C','A','G','T','C','A','G'];
+// For legacy helix colour: 0=AT pair, 1=GC pair
+const SEQ = SEQ_NC.map(b => (b==='A'||b==='T') ? 0 : 1);
 
 /* ─────────────────────────────────────────────────
    STATE
 ───────────────────────────────────────────────── */
-const numBP         = 10;   // always exactly one complete turn
-let animating       = false;
-let showLabels      = false;
-let showHBonds      = true;
-const structuralView = false; // structural view removed — always false
-let angle           = 0;      // current helix rotation angle (radians)
-let manualOff       = 0;      // drag offset added to angle
-let raf             = null;
-let drag            = { on: false, lastY: 0 };
+const numBP        = 10;   // always exactly one complete turn
+let animating          = false;
+let showLabels         = false;
+let showHBonds         = true;
+let showNonCodingBases = false;  // revealed when user taps the non-coding strand
+let angle          = 0;      // current helix rotation angle (radians)
+let manualOff      = 0;      // drag offset added to angle
+let raf            = null;
+let drag           = { on: false, lastY: 0, didMove: false };
+
+/* ─────────────────────────────────────────────────
+   TRANSCRIPTION STATE
+───────────────────────────────────────────────── */
+let transcriptionMode  = false;  // is transcription active?
+let txPhase            = 'idle'; // idle | synthesise | drift | done
+let txProgress         = 0;      // 0..1 within current phase
+let txMRNACount        = 0;      // how many mRNA bases fully revealed (0..numBP)
+let txDrift            = 0;      // 0..1 mRNA outward drift after synthesis
+let txRaf              = null;   // rAF handle for transcription animation
+
+// DNA complement map
+const DNA_COMP = { A:'T', T:'A', G:'C', C:'G' };
+// DNA→mRNA complement map (template strand: 3'→5')
+const MRNA_MAP = { A: 'U', T: 'A', G: 'C', C: 'G' };
+
+// Colour per base-pair type: AT=green, GC=amber
+function bpCol(nc) { return (nc==='A'||nc==='T') ? '#2dff9a' : '#ffb030'; }
+
+// Precompute per-basepair data from the explicit non-coding sequence
+const TX_BP = Array.from({ length: numBP }, (_, i) => {
+  const codingDNA = SEQ_NC[i % SEQ_NC.length];  // non-coding strand base (5'→3')
+  const tmplDNA   = DNA_COMP[codingDNA];          // template strand base   (3'→5')
+  const mRNA      = MRNA_MAP[tmplDNA];            // mRNA base              (5'→3')
+  const col       = bpCol(codingDNA);
+  return { codingDNA, tmplDNA, mRNA, col };
+});
 
 /* ─────────────────────────────────────────────────
    CANVAS SETUP
@@ -669,8 +775,6 @@ const C = {
   GC  : '#ffb030',   // G-C base pairs
 };
 
-
-
 /* ─────────────────────────────────────────────────
    MAIN DRAW
 ───────────────────────────────────────────────── */
@@ -680,18 +784,21 @@ function draw() {
   ctx.clearRect(0, 0, W, H);
 
   const cx   = W / 2;
-  const amp  = Math.min(90, W * 0.2) * (10 / Math.max(10, numBP)) * 0.8 + 20;    // adjusts with bp count
+  const amp  = Math.min(90, W * 0.2) * (10 / Math.max(10, numBP)) * 0.8 + 20;
   const topY = 32;
   const botY = H - 40;
   const span = botY - topY;
   const step = span / (numBP + 1);
   const a    = angle + manualOff;
 
+  // In transcription mode, replace entire scene
+  if (transcriptionMode) {
+    drawTranscriptionScene(W, H, cx, amp, topY, botY, step, a);
+    return;
+  }
+
   /* -- Pre-compute backbone point positions -- */
-  // B-DNA parameters:
-  //   10.5 bp per turn, right-handed helix
-  //   Strand offset: 150° (5π/6) — creates major groove (210°) and minor groove (150°)
-  const GROOVE_OFFSET = 5 * Math.PI / 6;  // 150° in radians
+  const GROOVE_OFFSET = 5 * Math.PI / 6;
   const L = [], R = [];
   for (let i = -1; i <= numBP; i++) {
     const y = topY + (i + 1) * step;
@@ -699,24 +806,19 @@ function draw() {
     L.push({ x: cx + Math.cos(t) * amp, y });
     R.push({ x: cx + Math.cos(t + GROOVE_OFFSET) * amp, y });
   }
-  // L[0]/R[0] = top anchor, L[1..numBP]/R[1..numBP] = base pairs, L[numBP+1]/R[numBP+1] = bottom anchor
 
-  /* -- Draw backbones with smooth curves -- */
   drawBackbone(L, C.bbL);
   drawBackbone(R, C.bbR);
 
-  /* -- Gather base-pair depth order for painter's algorithm -- */
-  // "behind" means the base pair is on the far side of the helix axis,
-  // so we draw those first (they appear dimmer).
+  const isPurine = { A: true, G: true, T: false, C: false };
+
   const pairs = [];
   for (let i = 1; i <= numBP; i++) {
     const lp = L[i], rp = R[i];
-    // Depth: sin(t) < 0 means the left strand is on the far side of the helix axis
     const t = ((i) / (numBP + 1)) * Math.PI * 2 * (numBP / BDNA_BP_PER_TURN) + a;
     const behind = Math.sin(t) < 0;
     pairs.push({ i, lp, rp, behind });
   }
-  // Sort: behind ones first so front ones paint over them
   pairs.sort((a, b) => (b.behind ? -1 : 1));
 
   pairs.forEach(({ i, lp, rp, behind }) => {
@@ -727,44 +829,24 @@ function draw() {
 
     ctx.globalAlpha = alpha;
 
-    // ══════════════════════════════════════════════════════
-    // RING VIEW — purine (fused 6+5) and pyrimidine (6-ring)
-    // Used for ALL view modes. Bond View adds white dotted H-bonds.
-    // ══════════════════════════════════════════════════════
+    const ringR     = Math.max(5, Math.min(step * 0.38, 18));
+    const lw        = behind ? 1.0 : 1.8;
+    const glow      = behind ? 0   : 10;
+    const leftBase  = SEQ_NC[(i - 1) % SEQ_NC.length];   // non-coding strand
+    const rightBase = DNA_COMP[leftBase];                  // template strand
 
-    // Sizing: scale rings to fit the bp step, capped so they never overlap
-    const ringR   = Math.max(5, Math.min(step * 0.38, 18));  // six-ring circumradius
-    const lw      = behind ? 1.0 : 1.8;
-    const glow    = behind ? 0   : 10;
-
-    // Which bases sit on which strand
-    // Left strand (5'→3'): A or G  |  Right strand (3'→5'): T or C
-    const leftBase  = (type === 'AT') ? 'A' : 'G';  // purine
-    const rightBase = (type === 'AT') ? 'T' : 'C';  // pyrimidine
-
-    // isPurine: A and G have fused double rings; T and C have single ring
-    const isPurine = { A: true, G: true, T: false, C: false };
-
-    // Draw ring structure for one nucleotide.
-    // cx2,cy2 = backbone anchor point
-    // dir = +1 means rings extend rightward (left strand), -1 leftward (right strand)
-    // Returns the x coordinate of the ring's inner face (for H-bond anchoring)
     function drawRings(cx2, cy2, base, dir) {
       const col2   = col;
       const pur    = isPurine[base];
-
-      // Six-membered ring centre: offset outward from backbone dot
       const six_cx = cx2 + dir * (ringR + 3);
       const six_cy = cy2;
 
-      // Build hexagon points (flat-top: first vertex at top)
       function hexPts2(hx, hy, r) {
         return Array.from({ length: 6 }, (_, k) => ({
           x: hx + r * Math.cos(-Math.PI / 2 + k * Math.PI / 3),
           y: hy + r * Math.sin(-Math.PI / 2 + k * Math.PI / 3),
         }));
       }
-      // Build pentagon points
       function pentPts2(px, py, r) {
         return Array.from({ length: 5 }, (_, k) => ({
           x: px + r * Math.cos(-Math.PI / 2 + k * 2 * Math.PI / 5),
@@ -777,125 +859,346 @@ function draw() {
         ctx.closePath();
       }
 
-      ctx.strokeStyle = col2;
-      ctx.lineWidth   = lw;
-      ctx.shadowBlur  = glow;
-      ctx.shadowColor = col2;
-      ctx.setLineDash([]);
-
-      // Thin connector: backbone dot → outer face of six-ring
-      ctx.beginPath();
-      ctx.moveTo(cx2, cy2);
-      ctx.lineTo(cx2 + dir * 3, cy2);
-      ctx.lineWidth = lw * 0.7;
-      ctx.strokeStyle = col + (behind ? '44' : '66');
-      ctx.shadowBlur = 0;
-      ctx.stroke();
-
-      ctx.lineWidth   = lw;
-      ctx.strokeStyle = col2;
-      ctx.shadowBlur  = glow;
+      ctx.strokeStyle = col2; ctx.lineWidth = lw;
+      ctx.shadowBlur  = glow; ctx.shadowColor = col2; ctx.setLineDash([]);
+      ctx.beginPath(); ctx.moveTo(cx2, cy2); ctx.lineTo(cx2 + dir * 3, cy2);
+      ctx.lineWidth = lw * 0.7; ctx.strokeStyle = col + (behind ? '44' : '66');
+      ctx.shadowBlur = 0; ctx.stroke();
+      ctx.lineWidth = lw; ctx.strokeStyle = col2; ctx.shadowBlur = glow;
 
       if (pur) {
-        // Purine: six-ring + five-ring fused
-        // Five-ring centre is further inward (toward helix axis)
         const pent_r  = ringR * 0.72;
-        // Shared bond sits between the two rings; five-ring centre offset
         const pent_cx = six_cx + dir * (ringR * 0.85 + pent_r * 0.6);
-        const pent_cy = cy2;
-
-        drawPoly(hexPts2(six_cx, six_cy, ringR));
-        ctx.stroke();
-        drawPoly(pentPts2(pent_cx, pent_cy, pent_r));
-        ctx.stroke();
-
-        // Inner face x = far edge of pentagon (toward helix centre)
+        drawPoly(hexPts2(six_cx, six_cy, ringR)); ctx.stroke();
+        drawPoly(pentPts2(pent_cx, cy2, pent_r)); ctx.stroke();
         return pent_cx + dir * pent_r;
       } else {
-        // Pyrimidine: single six-ring
-        drawPoly(hexPts2(six_cx, six_cy, ringR));
-        ctx.stroke();
-
-        // Inner face x = far edge of hexagon (toward helix centre)
+        drawPoly(hexPts2(six_cx, six_cy, ringR)); ctx.stroke();
         return six_cx + dir * ringR;
       }
     }
 
-    // Draw left base (purine, dir = +1 = rings extend rightward from backbone)
-    const lInnerX = drawRings(lp.x, lp.y, leftBase,  +1);
-    // Draw right base (pyrimidine, dir = -1 = rings extend leftward from backbone)
-    const rInnerX = drawRings(rp.x, rp.y, rightBase, -1);
+    // Both strands: rings draw INWARD toward canvas centre
+    const lDir = lp.x <= cx ? +1 : -1;   // L strand: inward = toward centre
+    const rDir = rp.x <= cx ? +1 : -1;   // R strand: inward = toward centre
 
+    // Outward directions (for labels, placed OUTSIDE the ring away from centre)
+    const lOutDir = -lDir;
+    const rOutDir = -rDir;
+
+    // Non-coding (L) strand — rings draw INWARD (toward centre), matching R strand
+    const lInnerX = showNonCodingBases
+      ? drawRings(lp.x, lp.y, leftBase, lDir)
+      : lp.x + lOutDir * 12;   // fallback just past backbone dot
+
+    // Template (R) strand — always shown, rings toward centre
+    const rInnerX = drawRings(rp.x, rp.y, rightBase, rDir);
     ctx.shadowBlur = 0;
 
-    // Labels when toggled on
     if (showLabels) {
-      ctx.font         = `bold ${Math.max(7, ringR * 0.7)}px 'JetBrains Mono', monospace`;
-      ctx.textAlign    = 'center';
-      ctx.textBaseline = 'middle';
-      [[lp, leftBase, +1], [rp, rightBase, -1]].forEach(([pt, base, dir]) => {
-        const pur   = isPurine[base];
-        const lbx   = pt.x + dir * (ringR + 3 + (pur ? ringR * 0.4 : 0));
+      ctx.font = `bold ${Math.max(7, ringR * 0.7)}px 'JetBrains Mono', monospace`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      // Both strands: labels placed OUTWARD (away from canvas centre), past the ring outer edge
+      const basesToLabel = showNonCodingBases
+        ? [[lp, leftBase, lOutDir], [rp, rightBase, rOutDir]]
+        : [[rp, rightBase, rOutDir]];
+      basesToLabel.forEach(([pt, base, outDir]) => {
+        const pur = isPurine[base];
+        const lbx = pt.x + outDir * (ringR + 3 + (pur ? ringR * 1.6 : ringR * 1.1));
         ctx.fillStyle = behind ? col + '88' : col;
         ctx.fillText(base, lbx, pt.y);
       });
     }
 
-    // H-bonds: from ring inner faces, hard-clamped to never exceed the
-    // backbone strand positions. Rings extend outside the backbone when
-    // a pair rotates face-on; without clamping the lines follow them out.
-    // bbLeft/bbRight = the actual backbone x-coords for this pair.
     if (showHBonds) {
-      const bbLeft  = Math.min(lp.x, rp.x);   // leftmost backbone dot
-      const bbRight = Math.max(lp.x, rp.x);   // rightmost backbone dot
+      const bbLeft  = Math.min(lp.x, rp.x);
+      const bbRight = Math.max(lp.x, rp.x);
       const midX    = (lp.x + rp.x) / 2;
       const bondY   = (lp.y + rp.y) / 2;
-
-      // Start from ring inner face but clamp hard to backbone bounds
-      // Left ring inner face: clamp between bbLeft and midX
       const raw1 = lp.x <= rp.x ? lInnerX : rInnerX;
       const raw2 = lp.x <= rp.x ? rInnerX : lInnerX;
-
-      const bx1 = Math.max(bbLeft,  Math.min(raw1, midX - 1));
-      const bx2 = Math.min(bbRight, Math.max(raw2, midX + 1));
+      const bx1  = Math.max(bbLeft,  Math.min(raw1, midX - 1));
+      const bx2  = Math.min(bbRight, Math.max(raw2, midX + 1));
 
       if (bx2 - bx1 > 3) {
         const spacing = 2.2;
-        const offsets = bonds === 2
-          ? [-spacing * 0.5, spacing * 0.5]
-          : [-spacing, 0, spacing];
-
+        const offsets = bonds === 2 ? [-spacing*0.5, spacing*0.5] : [-spacing, 0, spacing];
         const dim     = behind ? 0.28 : 0.88;
-        const lineCol = `rgba(255,255,255,${dim})`;
-
         ctx.setLineDash([2.5, 3.5]);
-        ctx.strokeStyle = lineCol;
+        ctx.strokeStyle = `rgba(255,255,255,${dim})`;
         ctx.lineWidth   = behind ? 0.8 : 1.4;
-        ctx.lineCap     = 'round';
-        ctx.shadowBlur  = 0;
-        ctx.shadowColor = col;
-
+        ctx.lineCap     = 'round'; ctx.shadowBlur = 0;
         offsets.forEach(dy => {
-          ctx.beginPath();
-          ctx.moveTo(bx1, bondY + dy);
-          ctx.lineTo(bx2, bondY + dy);
-          ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(bx1, bondY + dy); ctx.lineTo(bx2, bondY + dy); ctx.stroke();
         });
-
-        ctx.setLineDash([]);
-        ctx.lineCap    = 'butt';
-        ctx.shadowBlur = 0;
+        ctx.setLineDash([]); ctx.lineCap = 'butt';
       }
     }
 
-    ctx.globalAlpha = 1;
-    ctx.shadowBlur  = 0;
-    ctx.setLineDash([]);
-    ctx.lineCap     = 'butt';
+    ctx.globalAlpha = 1; ctx.shadowBlur = 0; ctx.setLineDash([]); ctx.lineCap = 'butt';
   });
 
-  /* ── Bracket annotation: "One complete turn = 10 base pairs" ── */
   drawTurnBracket(ctx, W, topY, botY, amp, cx);
+}
+
+/* ─────────────────────────────────────────────────
+   TRANSCRIPTION SCENE
+   Phases:
+     synthesise → mRNA bases appear one-by-one beside template
+     drift      → mRNA shifts slightly outward
+     done       → labels shown, hold
+───────────────────────────────────────────────── */
+function drawTranscriptionScene(W, H, cx, amp, topY, botY, step, a) {
+
+  // Smooth progress values
+  const synthAmt = ease(txPhase === 'synthesise' ? txProgress :
+                        (txPhase === 'drift' || txPhase === 'done') ? 1 : 0);
+  const driftAmt = ease(txPhase === 'drift' ? txProgress :
+                        txPhase === 'done'  ? 1 : 0);
+
+  const MRNA_COL  = '#f59e0b';
+  const MRNA_GLOW = 'rgba(245,158,11,0.6)';
+
+  // ── Strand geometry — helix stays fully stationary ──
+  const GROOVE_OFFSET = 5 * Math.PI / 6;
+  const Lpts = [], Rpts = [];
+  for (let i = -1; i <= numBP; i++) {
+    const y = topY + (i + 1) * step;
+    const t = ((i + 1) / (numBP + 1)) * Math.PI * 2 * (numBP / BDNA_BP_PER_TURN) + a;
+    Lpts.push({ x: cx + Math.cos(t) * amp, y });
+    Rpts.push({ x: cx + Math.cos(t + GROOVE_OFFSET) * amp, y });
+  }
+
+  // mRNA: starts well clear of the Template DNA label, drifts further outward after synthesis
+  const MRNA_BASE_OFFSET = 90;  // px from template during synthesis (increased to clear label)
+  const MRNA_DRIFT_EXTRA = 36;  // additional px after drift phase
+  const mrnaDrift = driftAmt * MRNA_DRIFT_EXTRA;
+  const Mpts = [];
+  for (let i = 1; i <= numBP; i++) {
+    Mpts.push({ x: Rpts[i].x + MRNA_BASE_OFFSET + mrnaDrift, y: Rpts[i].y });
+  }
+
+  // ── Draw non-coding (left) strand at 20% opacity ──
+  ctx.globalAlpha = 0.20;
+  drawBackbone(Lpts, C.bbL);
+  ctx.globalAlpha = 1;
+
+  // ── Draw template (right) strand — fully visible, turns purple ──
+  drawBackbone(Rpts, '#c084fc');
+
+  // ── H-bond rungs — draw them at full opacity (helix never unzips) ──
+  for (let i = 1; i <= numBP; i++) {
+    const lp  = Lpts[i], rp = Rpts[i];
+    const col = SEQ[(i-1) % SEQ.length] === 0 ? C.AT : C.GC;
+    ctx.globalAlpha = 0.20;  // match non-coding strand opacity
+    ctx.strokeStyle = col; ctx.lineWidth = 2;
+    ctx.setLineDash([3, 4]); ctx.lineCap = 'round';
+    ctx.shadowBlur = 0;
+    ctx.beginPath(); ctx.moveTo(lp.x, lp.y); ctx.lineTo(rp.x, rp.y); ctx.stroke();
+    ctx.globalAlpha = 1; ctx.setLineDash([]); ctx.lineCap = 'butt';
+  }
+
+  // ── Template base labels — always shown ──
+  {
+    const R = 11;
+    for (let i = 1; i <= numBP; i++) {
+      const bp = TX_BP[i - 1];
+      const rp = Rpts[i];
+      ctx.save();
+      ctx.beginPath(); ctx.arc(rp.x, rp.y, R, 0, Math.PI * 2);
+      ctx.fillStyle = bp.col;
+      ctx.shadowBlur = 10; ctx.shadowColor = bp.col; ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.font = 'bold 9px \'JetBrains Mono\', monospace';
+      ctx.fillStyle = '#000'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(bp.tmplDNA, rp.x, rp.y);
+      ctx.restore();
+    }
+  }
+
+  // ── mRNA bases: build one at a time ──
+  const basesToShow = (txPhase === 'synthesise')
+    ? txProgress * numBP
+    : txMRNACount;
+
+  if (basesToShow > 0) {
+    const revealed = Math.min(numBP, Math.ceil(basesToShow));
+
+    // mRNA backbone dashed line (only between revealed bases)
+    if (revealed >= 2) {
+      ctx.save();
+      ctx.strokeStyle = MRNA_COL; ctx.lineWidth = 3;
+      ctx.lineCap = 'round'; ctx.setLineDash([5, 4]);
+      ctx.shadowBlur = 10; ctx.shadowColor = MRNA_GLOW;
+      ctx.beginPath(); ctx.moveTo(Mpts[0].x, Mpts[0].y);
+      for (let k = 1; k < revealed; k++) ctx.lineTo(Mpts[k].x, Mpts[k].y);
+      ctx.stroke();
+      ctx.setLineDash([]); ctx.shadowBlur = 0;
+      ctx.restore();
+    }
+
+    for (let i = 0; i < revealed; i++) {
+      const bp   = TX_BP[i];
+      const pt   = Mpts[i];
+      const frac = Math.min(1, basesToShow - i);  // 0→1 pop-in per base
+      if (frac <= 0) continue;
+
+      ctx.save();
+      ctx.globalAlpha = frac;
+
+      // H-bond dash from mRNA base to template base (while synthesising)
+      if (frac > 0.3 && txPhase !== 'done') {
+        const rp = Rpts[i + 1];
+        ctx.strokeStyle = `rgba(255,255,255,${0.28 * frac})`;
+        ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
+        ctx.beginPath();
+        ctx.moveTo(pt.x - 11, pt.y);
+        ctx.lineTo(rp.x + 11, rp.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Pop-in circle — scales up as frac goes 0→1
+      const r = 11 * Math.min(1, frac * 2.5);
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = MRNA_COL;
+      ctx.shadowBlur = 12; ctx.shadowColor = MRNA_GLOW; ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // Letter appears once circle is big enough
+      if (r > 6) {
+        ctx.globalAlpha = Math.min(1, (r - 6) / 5);
+        ctx.font = 'bold 9px \'JetBrains Mono\', monospace';
+        ctx.fillStyle = '#000';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(bp.mRNA, pt.x, pt.y);
+      }
+      ctx.restore();
+    }
+  }
+
+  // ── Labels ──
+  // KEY STRATEGY: Template DNA label sits LEFT of template strand (text-right-aligned).
+  // mRNA label sits RIGHT of mRNA strand (text-left-aligned).
+  // They are on opposite sides of the entire scene → can never overlap.
+  // Both anchor to the topmost visible base so they ride the helix naturally.
+  // Transcription arrow anchors to a mid-strand base in the gap between strands.
+
+  // Use the first real base (index 0 in 0-based Mpts / index 1 in Rpts sentinel array)
+  const tmplTop = Rpts[1];   // topmost template base
+  const mrnaTop = Mpts[0];   // topmost mRNA base (same Y as tmplTop)
+
+  // Arrow anchor: use middle base so it's vertically centred and clear of labels
+  const arrowIdx   = Math.floor(numBP / 2);
+  const tmplMid    = Rpts[arrowIdx + 1];
+  const mrnaMid    = Mpts[arrowIdx];
+
+  ctx.save();
+  ctx.font = 'bold 10px \'JetBrains Mono\', monospace';
+  ctx.textBaseline = 'middle';
+
+  // ── Template DNA label — floats LEFT of template strand ──
+  {
+    const labelX = tmplTop.x - 14;   // 14px left of the base circle edge
+    const labelY = tmplTop.y;        // same Y as the base, rides with helix
+
+    ctx.globalAlpha = 1;
+    ctx.shadowBlur  = 10;
+    ctx.fillStyle   = '#c084fc';
+    ctx.shadowColor = '#c084fc';
+    ctx.textAlign   = 'right';
+
+    // Short horizontal leader from label to base
+    ctx.strokeStyle = 'rgba(192,132,252,0.35)';
+    ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
+    ctx.beginPath();
+    ctx.moveTo(labelX + 2, labelY);
+    ctx.lineTo(tmplTop.x - 12, labelY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillText('Template DNA', labelX, labelY - 7);
+    ctx.fillText('(3′→5′)',      labelX, labelY + 7);
+    ctx.shadowBlur = 0;
+  }
+
+  // ── mRNA label — floats RIGHT of mRNA strand, fades in on completion ──
+  if (txMRNACount >= numBP || txPhase === 'drift' || txPhase === 'done') {
+    const mAlpha = txPhase === 'done' ? 1 :
+                   txPhase === 'drift' ? Math.min(1, txProgress * 3) :
+                   Math.min(1, (txMRNACount / numBP - 0.8) * 5);
+    const alpha = Math.max(0, mAlpha);
+
+    const labelX = mrnaTop.x + 14;   // 14px right of the mRNA base circle
+    const labelY = mrnaTop.y;
+
+    ctx.globalAlpha = alpha;
+    ctx.shadowBlur  = 10;
+    ctx.fillStyle   = MRNA_COL;
+    ctx.shadowColor = MRNA_GLOW;
+    ctx.textAlign   = 'left';
+
+    ctx.strokeStyle = `rgba(245,158,11,${0.35 * alpha})`;
+    ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
+    ctx.beginPath();
+    ctx.moveTo(mrnaTop.x + 12, labelY);
+    ctx.lineTo(labelX - 2, labelY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillText('mRNA',     labelX, labelY - 7);
+    ctx.fillText('(5′→3′)', labelX, labelY + 7);
+    ctx.shadowBlur = 0;
+
+    // ── Transcription arrow — horizontal, between template and mRNA at mid-strand ──
+    const arrowX1 = tmplMid.x + 13;
+    const arrowX2 = mrnaMid.x - 13;
+    const arrowY  = (tmplMid.y + mrnaMid.y) / 2;
+
+    if (arrowX2 > arrowX1 + 20) {
+      ctx.globalAlpha = alpha * 0.8;
+      ctx.strokeStyle = 'rgba(210,190,255,0.6)';
+      ctx.lineWidth   = 1.5; ctx.lineCap = 'round';
+      ctx.setLineDash([4, 4]);
+      ctx.shadowBlur  = 5; ctx.shadowColor = 'rgba(200,180,255,0.3)';
+      ctx.beginPath();
+      ctx.moveTo(arrowX1, arrowY);
+      ctx.lineTo(arrowX2 - 7, arrowY);
+      ctx.stroke();
+      ctx.setLineDash([]); ctx.shadowBlur = 0;
+
+      ctx.fillStyle = 'rgba(210,190,255,0.8)';
+      ctx.beginPath();
+      ctx.moveTo(arrowX2,     arrowY);
+      ctx.lineTo(arrowX2 - 9, arrowY - 5);
+      ctx.lineTo(arrowX2 - 9, arrowY + 5);
+      ctx.closePath(); ctx.fill();
+
+      const midX = (arrowX1 + arrowX2) / 2;
+      ctx.globalAlpha = alpha * 0.75;
+      ctx.font = '500 8px \'JetBrains Mono\', monospace';
+      ctx.fillStyle = 'rgba(220,205,255,0.8)';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      ctx.fillText('Transcription', midX, arrowY - 4);
+    }
+  }
+
+  ctx.restore();
+  ctx.globalAlpha = 1; ctx.shadowBlur = 0; ctx.setLineDash([]); ctx.lineCap = 'butt';
+}
+
+
+/* Simple ease-in-out */
+function ease(t) { t = Math.max(0, Math.min(1, t)); return t < 0.5 ? 2*t*t : -1+(4-2*t)*t; }
+
+/* Lerp two hex colours */
+function lerpColor(a, b, t) {
+  t = Math.max(0, Math.min(1, t));
+  const ah = parseInt(a.replace('#',''), 16);
+  const bh = parseInt(b.replace('#',''), 16);
+  const ar = (ah>>16)&0xff, ag = (ah>>8)&0xff, ab = ah&0xff;
+  const br = (bh>>16)&0xff, bg = (bh>>8)&0xff, bb = bh&0xff;
+  return `rgb(${Math.round(ar+(br-ar)*t)},${Math.round(ag+(bg-ag)*t)},${Math.round(ab+(bb-ab)*t)})`;
 }
 
 function drawTurnBracket(ctx, W, topY, botY, amp, cx) {
@@ -1024,6 +1327,18 @@ function toggleHBonds() {
   document.getElementById('btn-hbonds').classList.toggle('active', showHBonds);
   draw();
 }
+function toggleNonCoding() {
+  showNonCodingBases = !showNonCodingBases;
+  document.getElementById('btn-noncoding').classList.toggle('active', showNonCodingBases);
+  const badge = document.getElementById('nc-badge');
+  if (badge) {
+    badge.textContent = showNonCodingBases ? '5′→3′ Non-Coding ✓' : 'Tap 5′→3′ strand';
+    badge.style.opacity = '1';
+    clearTimeout(badge._t);
+    badge._t = setTimeout(() => { badge.style.opacity = '0.45'; }, 1800);
+  }
+  draw();
+}
 
 
 function toggleInfo() {
@@ -1034,10 +1349,114 @@ function toggleInfo() {
 }
 function resetView() {
   if (animating) toggleAnim();
+  if (transcriptionMode) stopTranscription();
   angle = 0; manualOff = 0;
   draw();
 }
-// Belt-and-suspenders: initial draw
+
+/* ─────────────────────────────────────────────────
+   TRANSCRIPTION CONTROL
+───────────────────────────────────────────────── */
+const PHASE_DURATION = {
+  synthesise: 3500,  // ms — one base every 350 ms
+  drift:       900,  // ms — mRNA shifts outward
+  done:       9999,  // hold
+};
+
+function setStatus(msg) {
+  const el = document.getElementById('transcription-status');
+  el.textContent = msg;
+  el.classList.toggle('show', !!msg);
+}
+
+function stopTranscription() {
+  cancelAnimationFrame(txRaf);
+  transcriptionMode = false;
+  txPhase     = 'idle';
+  txProgress  = 0;
+  txMRNACount = 0;
+  txDrift     = 0;
+  const btn = document.getElementById('btn-transcribe');
+  btn.classList.remove('active', 'btn-mrna');
+  btn.innerHTML = '<span>🧪</span> DNA → mRNA';
+  setStatus('');
+  // Restore end-labels
+  document.querySelectorAll('.end-label').forEach(el => el.style.opacity = '1');
+  document.getElementById('viz-title').textContent = 'Bond View';
+  draw();
+}
+
+function toggleTranscription() {
+  if (transcriptionMode) { stopTranscription(); return; }
+
+  // Pause DNA rotation if running
+  if (animating) toggleAnim();
+
+  transcriptionMode = true;
+  txPhase     = 'synthesise';
+  txProgress  = 0;
+  txMRNACount = 0;
+  txDrift     = 0;
+
+  const btn = document.getElementById('btn-transcribe');
+  btn.classList.add('active', 'btn-mrna');
+  btn.innerHTML = '<span>⏹</span> Stop';
+
+  // Dim end-labels during transcription
+  document.querySelectorAll('.end-label').forEach(el => el.style.opacity = '0');
+  document.getElementById('viz-title').textContent = 'Transcription';
+
+  runTxPhase();
+}
+
+function runTxPhase() {
+  const duration = PHASE_DURATION[txPhase];
+  const start    = performance.now();
+  const statusMap = {
+    synthesise: '① RNA Polymerase synthesising mRNA…',
+    drift:      '② mRNA strand complete',
+    done:       '✓ Transcription complete',
+  };
+  setStatus(statusMap[txPhase] || '');
+
+  function frame(now) {
+    if (!transcriptionMode) return;
+    txProgress = Math.min(1, (now - start) / duration);
+
+    // Track how many bases have been fully revealed (used for label fade-in)
+    if (txPhase === 'synthesise') {
+      txMRNACount = Math.floor(txProgress * numBP);
+    }
+    if (txPhase === 'drift') {
+      txDrift = txProgress;
+    }
+
+    draw();
+
+    if (txProgress < 1) {
+      txRaf = requestAnimationFrame(frame);
+    } else {
+      // Advance to next phase
+      txProgress = 1;
+      if (txPhase === 'synthesise') { txMRNACount = numBP; }
+      if (txPhase === 'drift')      { txDrift = 1; }
+      draw();
+
+      const next = {
+        synthesise: 'drift',
+        drift:      'done',
+        done:        null,
+      }[txPhase];
+
+      if (next) {
+        txPhase = next;
+        setTimeout(runTxPhase, 120);
+      }
+    }
+  }
+
+  txRaf = requestAnimationFrame(frame);
+}
 
 /* ─────────────────────────────────────────────────
    MOUSE / TOUCH DRAG (manual rotation)
@@ -1056,16 +1475,67 @@ window.addEventListener('mouseup', () => { drag.on = false; });
 
 canvas.addEventListener('touchstart', e => {
   if (animating) return;
-  drag = { on: true, lastY: e.touches[0].clientY };
+  drag = { on: true, lastY: e.touches[0].clientY, didMove: false };
 }, { passive: true });
 canvas.addEventListener('touchmove', e => {
   if (!drag.on) return;
+  drag.didMove = true;
   manualOff += (e.touches[0].clientY - drag.lastY) * 0.012;
   drag.lastY = e.touches[0].clientY;
   draw();
   e.preventDefault();
 }, { passive: false });
-canvas.addEventListener('touchend', () => { drag.on = false; });
+canvas.addEventListener('click', e => {
+  if (transcriptionMode) return;
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+
+  const W   = wrap.clientWidth;
+  const H   = wrap.clientHeight;
+  const cx  = W / 2;
+  const amp = Math.min(90, W * 0.2) * (10 / Math.max(10, numBP)) * 0.8 + 20;
+  const span = (H - 40) - 32;
+  const step = span / (numBP + 1);
+  const a   = angle + manualOff;
+
+  // Check if click is near any L (non-coding) backbone point or its ring
+  const ringR = Math.max(5, Math.min(((H - 40 - 32) / (numBP + 1)) * 0.38, 18));
+  const ringExtent = ringR * 2.5; // full ring + purine extension
+  for (let i = 1; i <= numBP; i++) {
+    const y  = 32 + i * step;
+    const t  = (i / (numBP + 1)) * Math.PI * 2 * (numBP / BDNA_BP_PER_TURN) + a;
+    const xL = cx + Math.cos(t) * amp;
+    const lDir2 = xL <= cx ? +1 : -1;  // rings extend inward (toward centre)
+    // Hit zone: backbone dot plus the full ring extending inward
+    const ringCx = xL + lDir2 * (ringR + 3);
+    if (Math.hypot(mx - xL, my - y) < 40 ||
+        Math.hypot(mx - ringCx, my - y) < ringExtent) {
+      showNonCodingBases = !showNonCodingBases;
+      draw();
+      // Flash the strand label badge
+      const badge = document.getElementById('nc-badge');
+      if (badge) {
+        badge.textContent = showNonCodingBases ? '5′→3′ Non-Coding ✓' : 'Tap 5′→3′ strand';
+        badge.style.opacity = '1';
+        clearTimeout(badge._t);
+        badge._t = setTimeout(() => { badge.style.opacity = '0.45'; }, 1800);
+      }
+      return;
+    }
+  }
+});
+
+canvas.addEventListener('touchend', e => {
+  const wasDrag = drag.didMove;
+  drag.on = false;
+  if (wasDrag || transcriptionMode) return;
+  // Short tap → treat as click for non-coding toggle
+  const touch = e.changedTouches[0];
+  canvas.dispatchEvent(new MouseEvent('click', {
+    clientX: touch.clientX, clientY: touch.clientY, bubbles: true
+  }));
+});
 
 /* ─────────────────────────────────────────────────
    TOOLTIP ON HOVER
@@ -1103,11 +1573,15 @@ canvas.addEventListener('mousemove', e => {
   }
 
   if (hit !== null) {
+    const nc    = SEQ_NC[(hit - 1) % SEQ_NC.length];
+    const tmpl  = DNA_COMP[nc];
     const type  = SEQ[(hit - 1) % SEQ.length] === 0 ? 'AT' : 'GC';
     const col   = type === 'AT' ? '#2dff9a' : '#ffb030';
-    const title = type === 'AT' ? 'Adenine – Thymine' : 'Guanine – Cytosine';
+    const baseNames = { A:'Adenine', T:'Thymine', G:'Guanine', C:'Cytosine' };
+    const title = `${baseNames[nc]} – ${baseNames[tmpl]}`;
     const bonds = type === 'AT' ? '2 Hydrogen Bonds' : '3 Hydrogen Bonds';
-    const tip   = type === 'AT' ? 'Weaker pair · lower Tm' : 'Stronger pair · higher Tm';
+    const mrnaBase = MRNA_MAP[tmpl];
+    const tip   = `mRNA: ${tmpl} → ${mrnaBase} · ${type === 'AT' ? 'Weaker pair' : 'Stronger pair'}`;
 
     document.getElementById('tip-title').textContent  = title;
     document.getElementById('tip-title').style.color  = col;
