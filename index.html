@@ -246,7 +246,7 @@ main {
 }
 #canvas-wrap:active { cursor: grabbing; }
 
-/* Non-coding strand tap hint */
+/* Coding / Non-Template Strand tap hint */
 #nc-badge {
   position: absolute;
   bottom: 12px;
@@ -515,8 +515,8 @@ main {
           <button class="btn btn-ghost active" id="btn-hbonds" onclick="toggleHBonds()">
             <span>⋯</span> H-Bonds
           </button>
-          <button class="btn btn-ghost" id="btn-noncoding" onclick="toggleNonCoding()" title="Show non-coding strand bases">
-            <span>🧬</span> Non-Coding
+          <button class="btn btn-ghost" id="btn-noncoding" onclick="toggleNonCoding()" title="Show Coding / Non-Template Strand bases">
+            <span>🧬</span> Coding / Non-Template
           </button>
           <button class="btn btn-ghost" id="btn-info" onclick="toggleInfo()" title="Helix dimensions" aria-label="Toggle helix dimensions overlay">
             <span>ℹ</span>
@@ -535,7 +535,7 @@ main {
         <canvas id="dna-canvas" aria-label="Interactive DNA double helix visualisation" role="img"></canvas>
 
         <!-- Non-coding strand hint badge -->
-        <div id="nc-badge">Tap 5′→3′ strand</div>
+        <div id="nc-badge">Tap Coding / Non-Template Strand</div>
 
         <!-- Info overlay -->
         <div id="info-overlay">
@@ -701,7 +701,7 @@ const BACKBONE_W    = 5;    // backbone stroke width
    Deterministic pattern: 0=AT, 1=GC.
    Gives a realistic-looking mix for up to 20 bp.
 ───────────────────────────────────────────────── */
-// Non-coding strand 5'→3' (first 10 of AGTCAGTCAGTC)
+// Coding / Non-Template Strand 5'→3' (first 10 of AGTCAGTCAGTC)
 const SEQ_NC = ['A','G','T','C','A','G','T','C','A','G'];
 // For legacy helix colour: 0=AT pair, 1=GC pair
 const SEQ = SEQ_NC.map(b => (b==='A'||b==='T') ? 0 : 1);
@@ -713,7 +713,7 @@ const numBP        = 10;   // always exactly one complete turn
 let animating          = false;
 let showLabels         = false;
 let showHBonds         = true;
-let showNonCodingBases = false;  // revealed when user taps the non-coding strand
+let showNonCodingBases = false;  // revealed when user taps the Coding / Non-Template Strand
 let angle          = 0;      // current helix rotation angle (radians)
 let manualOff      = 0;      // drag offset added to angle
 let raf            = null;
@@ -739,7 +739,7 @@ function bpCol(nc) { return (nc==='A'||nc==='T') ? '#2dff9a' : '#ffb030'; }
 
 // Precompute per-basepair data from the explicit non-coding sequence
 const TX_BP = Array.from({ length: numBP }, (_, i) => {
-  const codingDNA = SEQ_NC[i % SEQ_NC.length];  // non-coding strand base (5'→3')
+  const codingDNA = SEQ_NC[i % SEQ_NC.length];  // Coding / Non-Template strand base (5'→3')
   const tmplDNA   = DNA_COMP[codingDNA];          // template strand base   (3'→5')
   const mRNA      = MRNA_MAP[tmplDNA];            // mRNA base              (5'→3')
   const col       = bpCol(codingDNA);
@@ -832,7 +832,7 @@ function draw() {
     const ringR     = Math.max(5, Math.min(step * 0.38, 18));
     const lw        = behind ? 1.0 : 1.8;
     const glow      = behind ? 0   : 10;
-    const leftBase  = SEQ_NC[(i - 1) % SEQ_NC.length];   // non-coding strand
+    const leftBase  = SEQ_NC[(i - 1) % SEQ_NC.length];   // Coding / Non-Template strand
     const rightBase = DNA_COMP[leftBase];                  // template strand
 
     function drawRings(cx2, cy2, base, dir) {
@@ -886,7 +886,7 @@ function draw() {
     const lOutDir = -lDir;
     const rOutDir = -rDir;
 
-    // Non-coding (L) strand — rings draw INWARD (toward centre), matching R strand
+    // Coding / Non-Template (L) strand — rings draw INWARD (toward centre), matching R strand
     const lInnerX = showNonCodingBases
       ? drawRings(lp.x, lp.y, leftBase, lDir)
       : lp.x + lOutDir * 12;   // fallback just past backbone dot
@@ -978,7 +978,7 @@ function drawTranscriptionScene(W, H, cx, amp, topY, botY, step, a) {
     Mpts.push({ x: Rpts[i].x + MRNA_BASE_OFFSET + mrnaDrift, y: Rpts[i].y });
   }
 
-  // ── Draw non-coding (left) strand at 20% opacity ──
+  // ── Draw Coding / Non-Template (left) strand at 20% opacity ──
   ctx.globalAlpha = 0.20;
   drawBackbone(Lpts, C.bbL);
   ctx.globalAlpha = 1;
@@ -1499,7 +1499,7 @@ canvas.addEventListener('click', e => {
   const step = span / (numBP + 1);
   const a   = angle + manualOff;
 
-  // Check if click is near any L (non-coding) backbone point or its ring
+  // Check if click is near any L (Coding / Non-Template) backbone point or its ring
   const ringR = Math.max(5, Math.min(((H - 40 - 32) / (numBP + 1)) * 0.38, 18));
   const ringExtent = ringR * 2.5; // full ring + purine extension
   for (let i = 1; i <= numBP; i++) {
@@ -1516,7 +1516,7 @@ canvas.addEventListener('click', e => {
       // Flash the strand label badge
       const badge = document.getElementById('nc-badge');
       if (badge) {
-        badge.textContent = showNonCodingBases ? '5′→3′ Non-Coding ✓' : 'Tap 5′→3′ strand';
+        badge.textContent = showNonCodingBases ? '5′→3′ Coding / Non-Template ✓' : 'Tap Coding / Non-Template Strand';
         badge.style.opacity = '1';
         clearTimeout(badge._t);
         badge._t = setTimeout(() => { badge.style.opacity = '0.45'; }, 1800);
